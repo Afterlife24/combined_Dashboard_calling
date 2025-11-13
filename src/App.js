@@ -10,7 +10,7 @@ function App() {
   const [lastUpdated, setLastUpdated] = useState(null);
   const [previousOrderCount, setPreviousOrderCount] = useState(0);
   const [notificationPermission, setNotificationPermission] = useState('default');
-  const [selectedRestaurant, setSelectedRestaurant] = useState('bansari'); // New state for restaurant selection
+  const [selectedRestaurant, setSelectedRestaurant] = useState("bhawarchi"); // Default to bhawarchi
 
   // Request notification permission on component mount
   useEffect(() => {
@@ -43,21 +43,46 @@ function App() {
     }
   }, []);
 
-  // Improved function to play notification sound
+  // Fallback sound function - MOVED BEFORE playNotificationSound
+  const playFallbackSound = useCallback(() => {
+    try {
+      const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      const oscillator = audioContext.createOscillator();
+      const gainNode = audioContext.createGain();
+
+      oscillator.connect(gainNode);
+      gainNode.connect(audioContext.destination);
+
+      oscillator.frequency.value = 800;
+      oscillator.type = 'sine';
+      gainNode.gain.value = 0.3;
+
+      oscillator.start();
+      gainNode.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.5);
+      oscillator.stop(audioContext.currentTime + 0.5);
+
+      console.log('🔊 Fallback sound played');
+    } catch (error) {
+      console.log('❌ Fallback sound failed:', error);
+      showBrowserNotification();
+    }
+  }, [showBrowserNotification]);
+
+  // Improved function to play notification sound - MOVED AFTER playFallbackSound
   const playNotificationSound = useCallback(() => {
     console.log('🔊 Attempting to play notification sound...');
-    
+
     try {
       const audio = new Audio('/Best Notification Tone.mp3');
       audio.volume = 0.7;
-      
+
       audio.addEventListener('error', (e) => {
         console.log('❌ Audio error:', e);
         showBrowserNotification();
       });
-      
+
       const playPromise = audio.play();
-      
+
       if (playPromise !== undefined) {
         playPromise
           .then(() => {
@@ -72,32 +97,7 @@ function App() {
       console.log('❌ Audio creation failed:', error);
       playFallbackSound();
     }
-  }, [showBrowserNotification]);
-
-  // Fallback sound function
-  const playFallbackSound = useCallback(() => {
-    try {
-      const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-      const oscillator = audioContext.createOscillator();
-      const gainNode = audioContext.createGain();
-      
-      oscillator.connect(gainNode);
-      gainNode.connect(audioContext.destination);
-      
-      oscillator.frequency.value = 800;
-      oscillator.type = 'sine';
-      gainNode.gain.value = 0.3;
-      
-      oscillator.start();
-      gainNode.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.5);
-      oscillator.stop(audioContext.currentTime + 0.5);
-      
-      console.log('🔊 Fallback sound played');
-    } catch (error) {
-      console.log('❌ Fallback sound failed:', error);
-      showBrowserNotification();
-    }
-  }, [showBrowserNotification]);
+  }, [showBrowserNotification, playFallbackSound]);
 
   // Test sound function for debugging
   const testNotificationSound = () => {
@@ -109,28 +109,32 @@ function App() {
   const fetchData = useCallback(async () => {
     try {
       setIsLoading(true);
-      console.log(`🔄 Fetching data for ${selectedRestaurant}...`);
       
+      // Use localhost for development, or AWS API Gateway for production
+      const API_BASE_URL = process.env.REACT_APP_API_URL || "http://localhost:5000";
+      
+      console.log(`🔄 Fetching data for ${selectedRestaurant} from ${API_BASE_URL}...`);
+
       const [statsResponse, ordersResponse] = await Promise.all([
-        fetch(`https://calling-server-72nx.onrender.com/api/stats?restaurant=${selectedRestaurant}`),
-        fetch(`https://calling-server-72nx.onrender.com/api/orders?restaurant=${selectedRestaurant}`)
+        fetch(`${API_BASE_URL}/api/stats?restaurant=${selectedRestaurant}`),
+        fetch(`${API_BASE_URL}/api/orders?restaurant=${selectedRestaurant}`)
       ]);
-      
+
       if (!statsResponse.ok || !ordersResponse.ok) {
         throw new Error('Failed to fetch data');
       }
-      
+
       const statsData = await statsResponse.json();
       const ordersData = await ordersResponse.json();
-      
+
       const currentOrderCount = ordersData.length;
       console.log(`📊 Orders: Previous=${previousOrderCount}, Current=${currentOrderCount}`);
-      
+
       if (previousOrderCount > 0 && currentOrderCount > previousOrderCount) {
         const newOrdersCount = currentOrderCount - previousOrderCount;
         console.log(`🎉 NEW ORDER DETECTED! ${newOrdersCount} new order(s)`);
         playNotificationSound();
-        
+
         setTimeout(() => {
           showBrowserNotification();
         }, 1000);
@@ -139,7 +143,7 @@ function App() {
       } else if (currentOrderCount === previousOrderCount) {
         console.log('✅ No new orders');
       }
-      
+
       setStats(statsData);
       setOrders(ordersData);
       setPreviousOrderCount(currentOrderCount);
@@ -154,10 +158,10 @@ function App() {
   // Initial fetch and set up polling
   useEffect(() => {
     fetchData();
-    
+
     const intervalId = setInterval(fetchData, 10000);
     console.log('⏰ Polling started (10s interval)');
-    
+
     return () => {
       console.log('🛑 Polling stopped');
       clearInterval(intervalId);
@@ -168,19 +172,6 @@ function App() {
   const handleManualRefresh = () => {
     console.log('🔄 Manual refresh triggered');
     fetchData();
-  };
-
-  // Handle restaurant selection change
-  const handleRestaurantChange = (event) => {
-    const newRestaurant = event.target.value;
-    console.log(`🏪 Switching to ${newRestaurant}...`);
-    setSelectedRestaurant(newRestaurant);
-    setPreviousOrderCount(0); // Reset count when switching restaurants
-  };
-
-  // Get display name for selected restaurant
-  const getRestaurantDisplayName = () => {
-    return selectedRestaurant === 'bansari' ? 'Bansari' : 'Bhawarchi';
   };
 
   const statusData = [
@@ -201,8 +192,8 @@ function App() {
   // Format time for last updated
   const formatTime = (date) => {
     if (!date) return '';
-    return date.toLocaleTimeString('en-US', { 
-      hour: '2-digit', 
+    return date.toLocaleTimeString('en-US', {
+      hour: '2-digit',
       minute: '2-digit',
       second: '2-digit'
     });
@@ -216,22 +207,25 @@ function App() {
           <div style={styles.brand}>
             <div style={styles.logo}>🍽️</div>
             <div>
-              <h1 style={styles.brandName}>{getRestaurantDisplayName()}</h1>
+              <h1 style={styles.brandName}>{selectedRestaurant === "bhawarchi" ? "Bhawarchi" : "Bansari"}</h1>
               <p style={styles.brandSubtitle}>Restaurant Dashboard</p>
             </div>
           </div>
-          <div style={styles.restaurantSelector}>
-            <label style={styles.dropdownLabel}>Select Restaurant:</label>
-            <select 
-              style={styles.dropdown}
-              value={selectedRestaurant}
-              onChange={handleRestaurantChange}
-            >
-              <option value="bansari">Bansari</option>
-              <option value="bhawarchi">Bhawarchi</option>
-            </select>
-          </div>
           <div style={styles.headerActions}>
+            <div style={styles.restaurantSelector}>
+              <label style={styles.restaurantLabel}>Restaurant:</label>
+              <select
+                style={styles.restaurantSelect}
+                value={selectedRestaurant}
+                onChange={(e) => {
+                  setSelectedRestaurant(e.target.value);
+                  setPreviousOrderCount(0); // Reset order count when switching
+                }}
+              >
+                <option value="bhawarchi">Bhawarchi</option>
+                <option value="bansari">Bansari</option>
+              </select>
+            </div>
             <div style={styles.updateSection}>
               {lastUpdated && (
                 <div style={styles.lastUpdated}>
@@ -239,7 +233,7 @@ function App() {
                   <span style={styles.updatedTime}>{formatTime(lastUpdated)}</span>
                 </div>
               )}
-              <button 
+              <button
                 style={styles.refreshButton}
                 onClick={handleManualRefresh}
                 disabled={isLoading}
@@ -247,7 +241,7 @@ function App() {
                 <span style={styles.refreshIcon}>{isLoading ? '🔄' : '↻'}</span>
                 Refresh
               </button>
-              <button 
+              <button
                 style={styles.testButton}
                 onClick={testNotificationSound}
               >
@@ -255,7 +249,7 @@ function App() {
                 Test Sound
               </button>
             </div>
-            
+
             <div style={styles.userSection}>
               <div style={styles.userInfo}>
                 <div style={styles.userAvatar}>👤</div>
@@ -297,7 +291,7 @@ function App() {
               )}
             </button>
           </div>
-          
+
           <div style={styles.sidebarFooter}>
             <div style={styles.systemInfo}>
               <span style={styles.systemText}>
@@ -328,7 +322,7 @@ function App() {
               <div style={styles.statsGrid}>
                 <div style={styles.statCard}>
                   <div style={styles.statHeader}>
-                    <div style={{...styles.statIcon, background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'}}>
+                    <div style={{ ...styles.statIcon, background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' }}>
                       💰
                     </div>
                     <div style={styles.statTrend}>
@@ -343,7 +337,7 @@ function App() {
 
                 <div style={styles.statCard}>
                   <div style={styles.statHeader}>
-                    <div style={{...styles.statIcon, background: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)'}}>
+                    <div style={{ ...styles.statIcon, background: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)' }}>
                       📦
                     </div>
                     <div style={styles.statTrend}>
@@ -358,7 +352,7 @@ function App() {
 
                 <div style={styles.statCard}>
                   <div style={styles.statHeader}>
-                    <div style={{...styles.statIcon, background: 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)'}}>
+                    <div style={{ ...styles.statIcon, background: 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)' }}>
                       ✅
                     </div>
                     <div style={styles.statTrend}>
@@ -373,7 +367,7 @@ function App() {
 
                 <div style={styles.statCard}>
                   <div style={styles.statHeader}>
-                    <div style={{...styles.statIcon, background: 'linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)'}}>
+                    <div style={{ ...styles.statIcon, background: 'linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)' }}>
                       ⏳
                     </div>
                     <div style={styles.statTrend}>
@@ -394,7 +388,7 @@ function App() {
                     <h3 style={styles.chartTitle}>Order Status</h3>
                     <div style={styles.chartLegend}>
                       <div style={styles.legendItem}>
-                        <div style={{...styles.legendColor, backgroundColor: COLORS[0]}}></div>
+                        <div style={{ ...styles.legendColor, backgroundColor: COLORS[0] }}></div>
                         <span>Confirmed</span>
                       </div>
                     </div>
@@ -432,27 +426,27 @@ function App() {
                   <ResponsiveContainer width="100%" height={300}>
                     <BarChart data={revenueData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                      <XAxis 
-                        dataKey="name" 
-                        stroke="#888" 
+                      <XAxis
+                        dataKey="name"
+                        stroke="#888"
                         fontSize={12}
                       />
-                      <YAxis 
-                        stroke="#888" 
+                      <YAxis
+                        stroke="#888"
                         fontSize={12}
                       />
-                      <Tooltip 
+                      <Tooltip
                         contentStyle={styles.tooltip}
                       />
-                      <Bar 
-                        dataKey="revenue" 
-                        fill="url(#colorRevenue)" 
+                      <Bar
+                        dataKey="revenue"
+                        fill="url(#colorRevenue)"
                         radius={[4, 4, 0, 0]}
                       />
                       <defs>
                         <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#667eea" stopOpacity={0.8}/>
-                          <stop offset="100%" stopColor="#764ba2" stopOpacity={0.8}/>
+                          <stop offset="0%" stopColor="#667eea" stopOpacity={0.8} />
+                          <stop offset="100%" stopColor="#764ba2" stopOpacity={0.8} />
                         </linearGradient>
                       </defs>
                     </BarChart>
@@ -586,37 +580,36 @@ const styles = {
     margin: 0,
     fontWeight: "500",
   },
+  headerActions: {
+    display: "flex",
+    alignItems: "center",
+    gap: "24px",
+  },
   restaurantSelector: {
     display: "flex",
     alignItems: "center",
     gap: "12px",
-    padding: "10px 20px",
+    padding: "8px 16px",
     backgroundColor: "#f8fafc",
-    borderRadius: "12px",
+    borderRadius: "10px",
     border: "1px solid #e2e8f0",
   },
-  dropdownLabel: {
+  restaurantLabel: {
     fontSize: "14px",
     fontWeight: "600",
     color: "#475569",
   },
-  dropdown: {
+  restaurantSelect: {
     padding: "8px 16px",
-    borderRadius: "8px",
-    border: "1px solid #cbd5e1",
     backgroundColor: "#ffffff",
+    border: "1px solid #e2e8f0",
+    borderRadius: "8px",
     fontSize: "14px",
     fontWeight: "600",
     color: "#1e293b",
     cursor: "pointer",
     outline: "none",
     transition: "all 0.2s ease",
-    minWidth: "140px",
-  },
-  headerActions: {
-    display: "flex",
-    alignItems: "center",
-    gap: "24px",
   },
   updateSection: {
     display: "flex",
